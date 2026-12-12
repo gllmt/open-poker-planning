@@ -1,37 +1,38 @@
 # Guide du dépôt
 
-Répondre en français. Respecter le périmètre demandé : audit des sources en lecture seule ; corrections locales et validation lorsqu’elles sont demandées.
+Répondre en français. Audits en lecture seule, sans commit, push ni déploiement. Corriger et valider localement dans les limites de la demande.
 
 ## Repères
 
-- `app/` : pages Next et Route Handlers ; `components/poker/` : interface métier ; `components/ui/` : primitives ; `lib/` : helpers ; `convex/` : données et autorisations. Ne pas modifier à la main `convex/_generated/`.
-- Installation et configuration : `README.md` ; versions : `package.json` et `mise.toml`. Compléter `.env.local` selon le README sans écraser les variables générées par Convex ni afficher les secrets.
-- Pour le timer, lire « Timer behavior » dans `README.md` et les contrats de compatibilité dans `docs/maintenance.md`. Avant un audit ou un refactor du contrôleur, consulter `TODO.md` et les décisions de `plans/README.md`, puis vérifier leur validité sur le code actuel. Charger les plans détaillés concernés seulement.
+- [Installation et versions](README.md#getting-started). Dans `.env.local`, préserver les variables générées par Convex. Ne jamais afficher les secrets.
+- Ne pas éditer `convex/_generated/`. Les types locaux peuvent différer de l’API déployée.
+- Lire [les contrats de maintenance](docs/maintenance.md) pour les migrations, la rétention et le timer. Consulter aussi [Timer behavior](README.md#timer-behavior) si le timer est concerné.
+- Avant de durcir le schéma, inventorier la base cible et tester la migration sur une copie.
+- Avant tout audit ou avant de refactoriser le contrôleur, confronter `TODO.md` et les décisions de `plans/README.md` au code. Lire seulement les plans concernés.
 
 ## Commandes
 
-- Installer : `pnpm install` ; développement Convex et Next synchronisé : `pnpm dev` ; serveur de production local : `pnpm start`.
-- `pnpm build` ne déploie rien. Vercel utilise `pnpm build:vercel`, qui déploie aussi Convex ; vérifier la cible et la clé de déploiement avant de l'exécuter.
-- Formatage, lint et types : `pnpm lints` ; tests : `pnpm test` ; build : `pnpm build`. `pnpm lint` exécute Oxlint ; `pnpm format` applique Oxfmt et trie les imports.
-- `pnpm lint:ui` limite Oxlint à `app/` et `components/`. `@shadcn/lint` est aussi chargé par le lint global de `pnpm lints`. Les six règles shadcn et les contrôles Oxlint fondés sur les types sont actifs. Respecter les contrats et exceptions documentés dans `docs/design-rules.md`.
-- Tests Convex : fixtures en mémoire. Vérifications interactives : instance de développement et données jetables.
+- Vérifier la cible de développement avant `pnpm dev`, qui synchronise Convex avant de lancer Next puis à chaque changement du backend.
+- `pnpm build` ne déploie rien. Vercel lance `pnpm build:vercel`, qui déploie aussi Convex. Avant tout déploiement autorisé, vérifier la cible, la clé et, pour conserver l’historique, `GAME_RETENTION_PAUSED=true` côté Convex.
+- [Commandes](README.md#commands). `pnpm format` réécrit les fichiers et trie les imports. `pnpm lints` inclut le lint UI. Respecter les [règles UI et leurs exceptions](docs/design-rules.md).
 
 ## Invariants à préserver
 
-- Convex est la source de vérité et vérifie droits et adhésion active. Route Handlers pour cookies et génération de jetons ; mutations Convex directes pour les actions de jeu.
-- Jetons bruts admin/joueur en cookies HttpOnly ; leurs hashes servent de bearer credentials côté client. Ne pas mettre ces hashes en stockage navigateur, journaux ou réponses JSON des Route Handlers. Le token d’invitation suit son flux dédié.
-- Avant révélation, chaque joueur ne reçoit que son vote en clair. Préserver le masquage dans les queries et le préchargement serveur.
-- Le serveur possède l’échéance du timer ; l’expiration révèle toujours, indépendamment d’`autoReveal`. Préserver les gardes des tâches obsolètes et `timerCompletedAt`.
-- `server-only` protège les modules Next manipulant des secrets ; il ne s’impose pas aux helpers purs ni au runtime Convex. `NEXT_PUBLIC_*` désigne une valeur publique, également lisible côté serveur.
-- Le limiteur en mémoire protège une instance ; un limiteur distribué est nécessaire avant de retirer la barrière d’accès privée.
+- Convex fait autorité et vérifie les droits et l’adhésion active. Tout membre actif peut inviter, même sans droit de modération. Supprimer la partie ou retirer son créateur exige le jeton admin.
+- Route Handlers pour les cookies et la génération de jetons, mutations Convex directes pour les actions de jeu.
+- Jetons bruts admin et joueur en cookies HttpOnly. Leurs hashes authentifient le client. Les exclure du stockage navigateur, des journaux et des réponses JSON des Route Handlers. La route d’invitation renvoie son propre jeton en JSON.
+- Avant révélation, masquer le vote des autres joueurs (`value`, `emoji`) dans les queries et le préchargement serveur. Comparer les `_id` Convex, car un ancien `playerId` peut être dupliqué.
+- Le serveur fixe l’échéance du timer. L’expiration révèle les votes même si `autoReveal` est désactivé. Préserver `timerCompletedAt` et les gardes qui neutralisent les tâches planifiées obsolètes.
+- `server-only` protège les modules Next manipulant des secrets. Les helpers purs et le runtime Convex en sont dispensés. Les valeurs `NEXT_PUBLIC_*` sont publiques et lisibles côté serveur.
+- Le limiteur en mémoire protège une instance. Passer à un limiteur distribué avant de retirer la barrière d’accès privée.
 
 ## Changements et validation
 
-- TypeScript strict, primitives UI existantes, exports nommés lorsque le framework le permet ; dictionnaires FR/EN cohérents.
-- Justifier un refactor par son gain et son risque, pas seulement par un score ou une taille de composant. Caractériser les transitions optimistes et le timer avant modification : votes rapides, rollback, pushes distants et droits.
-- Avant une PR de code : `pnpm lints`, `pnpm test`, `pnpm build`. Adapter les contrôles aux changements documentaires et éviter les répétitions sans nouvelle incertitude.
-- Valider les changements de synchronisation entre deux navigateurs avec Convex en développement ; signaler si ce contrôle reste à faire.
-- Terminer le travail local autorisé avec ses vérifications. Un audit n’autorise pas à lui seul commit, push ou déploiement. Rapporter le résultat, les contrôles exécutés et leurs limites ; décrire les PR par le problème et le comportement obtenu.
+- TypeScript strict, primitives UI existantes, exports nommés lorsque le framework le permet, dictionnaires FR/EN cohérents.
+- Justifier un refactor par son gain et son risque. Un score ou la taille d’un composant ne suffit pas. Caractériser les transitions optimistes et le timer avant modification (votes rapides, rollback, mises à jour distantes et droits).
+- Avant une PR de code, lancer `pnpm lints`, `pnpm test` et `pnpm build`. Adapter les contrôles aux changements documentaires. Ne pas relancer un contrôle sans nouvelle incertitude.
+- Tests Convex en mémoire. Pour les essais interactifs, utiliser une instance de développement et des données jetables. Valider les changements de synchronisation entre deux navigateurs. Signaler tout contrôle restant.
+- Terminer le travail local autorisé et ses vérifications. Rapporter résultat, contrôles et limites. Décrire les PR par le problème et le comportement obtenu.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
